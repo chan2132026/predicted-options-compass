@@ -116,8 +116,14 @@ async function place(
   );
 }
 
-export async function tranche(n: 1 | 2) {
-  if (n !== 1 && n !== 2) throw new Error(`tranche must be 1 or 2, got ${n}`);
+// Tranche 3 is a quarter-size top-up (BTC 0.05, ETH 1.0 per leg),
+// for adding tagged fills later in the race without materially
+// raising exposure; its order numbers continue after the US listed
+// leg's reserved 17, so no client_order_id is ever reused.
+export async function tranche(n: 1 | 2 | 3) {
+  if (n !== 1 && n !== 2 && n !== 3) {
+    throw new Error(`tranche must be 1, 2 or 3, got ${n}`);
+  }
   if (!DRY_RUN) {
     const account = await api("/v1/account");
     const equity = Number(account.equity ?? account.cash);
@@ -130,10 +136,12 @@ export async function tranche(n: 1 | 2) {
   console.log(
     `${DRY_RUN ? "[dry-run] " : ""}tranche ${n}: ${existing.size} existing order(s) on account`,
   );
-  let i = (n - 1) * LEGS.length;
+  let i = n === 3 ? 17 : (n - 1) * LEGS.length;
   for (const leg of LEGS) {
     i++;
-    await place(`mf1.${COMMIT8}.${i}`, leg.symbol, leg.side, leg.qtyPerTranche, existing);
+    const qty =
+      n === 3 ? String(Number(leg.qtyPerTranche) / 4) : leg.qtyPerTranche;
+    await place(`mf1.${COMMIT8}.${i}`, leg.symbol, leg.side, qty, existing);
   }
 }
 
@@ -150,7 +158,7 @@ export async function usListed() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = process.argv[2] ?? "1";
-  const run = arg === "us" ? usListed() : tranche(Number(arg) as 1 | 2);
+  const run = arg === "us" ? usListed() : tranche(Number(arg) as 1 | 2 | 3);
   run.catch((e) => {
     console.error(e);
     process.exit(1);
